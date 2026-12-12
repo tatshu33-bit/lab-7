@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Аналітика</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main><div class="container">
+<h1>Аналітична панель</h1>
+<div id="msg"></div>
+<div class="kpi" id="kpi"></div>
+<div class="cols">
+  <div class="card chart"><h2 style="margin-top:0">Топ авторів за кількістю постів</h2><div id="c_authors"></div></div>
+  <div class="card chart"><h2 style="margin-top:0">Популярні категорії</h2><div id="c_cats"></div></div>
+  <div class="card chart"><h2 style="margin-top:0">Пости за місяцями</h2><div id="c_months"></div></div>
+  <div class="card chart"><h2 style="margin-top:0">Коментарі за статусами</h2><div id="c_comments"></div></div>
+  <div class="card chart"><h2 style="margin-top:0">Найпопулярніші теги</h2><div id="c_tags"></div></div>
+  <div class="card"><h2 style="margin-top:0">Найпереглядуваніші пости</h2><table id="t_top"></table></div>
+</div>
+<div class="card"><h2 style="margin-top:0">Кеш</h2><div id="cache" class="row"></div></div>
+</div></main>
+<script src="app.js"></script>
+<script>
+const $ = i => document.getElementById(i);
+const CS = { approved: "схвалені", pending: "очікують", rejected: "відхилені" };
+async function cacheBox(me) {
+  const c = await App.api("/cache/stats");
+  $("cache").innerHTML = `<span>Записів: <b>${c.entries}</b>/${c.max}</span><span>TTL: <b>${c.ttl_seconds} с</b></span><span>Влучань: <b>${c.hits}</b></span><span>Промахів: <b>${c.misses}</b></span><span>Hit rate: <b>${Math.round(c.hit_rate * 100)}%</b></span>` +
+    (me && me.role === "admin" ? '<button class="secondary small" id="clear">Очистити кеш</button>' : "");
+  if ($("clear")) $("clear").onclick = async () => { await App.api("/cache/clear", { method: "POST" }); location.reload(); };
+}
+(async () => {
+  const me = await App.init("analytics.html");
+  try {
+    const d = await App.api("/stats/dashboard");
+    const t = d.totals;
+    $("kpi").innerHTML = [["Постів", t.posts], ["Переглядів", t.views], ["Лайків", t.likes], ["Коментарів", t.comments], ["Користувачів", t.users]]
+      .map(([l, n]) => `<div class="card"><div class="num">${n}</div><div class="lbl">${l}</div></div>`).join("");
+    App.barChart($("c_authors"), d.topAuthors, "username", "posts", "Топ авторів");
+    App.barChart($("c_cats"), d.categories, "category", "posts", "Категорії");
+    App.lineChart($("c_months"), d.byMonth, "month", "posts", "Пости за місяцями");
+    App.donutChart($("c_comments"), Object.entries(d.commentStatus).map(([k, v]) => ({ status: CS[k] || k, n: v })), "status", "n", "Статуси коментарів");
+    App.barChart($("c_tags"), d.tags, "tag", "posts", "Теги");
+    $("t_top").innerHTML = "<tr><th>Пост</th><th>Перегляди</th><th>Лайки</th></tr>" +
+      d.topPosts.map(p => `<tr><td><a href="post.html?id=${App.esc(p._id)}">${App.esc(p.title)}</a></td><td>${p.views}</td><td>${p.likes}</td></tr>`).join("");
+    await cacheBox(me);
+  } catch (e) { App.notify($("msg"), "error", e.message); }
+})();
+</script>
+</body>
+</html>

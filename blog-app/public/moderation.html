@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Модерація коментарів</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main><div class="container">
+<h1>Модерація коментарів</h1>
+<div id="msg"></div>
+<div class="tabs" id="tabs"></div>
+<div id="list"></div>
+</div></main>
+<script src="app.js"></script>
+<script>
+const $ = i => document.getElementById(i);
+const NAMES = { pending: "Очікують перевірки", approved: "Схвалені", rejected: "Відхилені" };
+let current = "pending";
+
+async function load() {
+  try {
+    const r = await App.api(`/moderation/comments?status=${current}`);
+    $("tabs").innerHTML = Object.keys(NAMES).map(s => `<button class="${s === current ? "active" : ""}" data-tab="${s}">${NAMES[s]} (${r.counts[s] || 0})</button>`).join("");
+    $("list").innerHTML = r.items.length ? r.items.map(i => `<div class="card">
+      <div class="meta"><b>${App.esc(i.comment.author.username)}</b><span>${App.fmtDate(i.comment.created_at, true)}</span>
+        <span>до поста: <a href="post.html?id=${App.esc(i.post_id)}">${App.esc(i.post_title)}</a></span>
+        ${i.comment.parent_id ? "<span>↳ відповідь</span>" : ""}${i.comment.moderated_by ? `<span>модератор: ${App.esc(i.comment.moderated_by)}</span>` : ""}</div>
+      <p style="margin:8px 0">${App.esc(i.comment.text)}</p>
+      <div class="row">
+        ${current !== "approved" ? `<button class="ok small" data-set="approved" data-post="${App.esc(i.post_id)}" data-comment="${App.esc(i.comment.comment_id)}">Схвалити</button>` : ""}
+        ${current !== "rejected" ? `<button class="danger small" data-set="rejected" data-post="${App.esc(i.post_id)}" data-comment="${App.esc(i.comment.comment_id)}">Відхилити</button>` : ""}
+        ${current !== "pending" ? `<button class="secondary small" data-set="pending" data-post="${App.esc(i.post_id)}" data-comment="${App.esc(i.comment.comment_id)}">Повернути на перевірку</button>` : ""}
+      </div></div>`).join("") : '<div class="empty">У цій категорії коментарів немає</div>';
+  } catch (e) { App.notify($("msg"), "error", e.message); }
+}
+document.addEventListener("click", async e => {
+  const t = e.target;
+  if (t.dataset.tab) { current = t.dataset.tab; load(); }
+  if (t.dataset.set) {
+    try { await App.api("/moderation/comments", { method: "POST", body: { post_id: t.dataset.post, comment_id: t.dataset.comment, status: t.dataset.set } }); load(); }
+    catch (err) { App.notify($("msg"), "error", err.message); }
+  }
+});
+(async () => {
+  const me = await App.init("moderation.html");
+  if (!me || me.role !== "admin") return App.notify($("msg"), "error", "Сторінка доступна лише адміністраторам. Оберіть, наприклад, oksana_admin.");
+  load();
+})();
+</script>
+</body>
+</html>

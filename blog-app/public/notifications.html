@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Сповіщення</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main><div class="container">
+<h1>Сповіщення</h1>
+<div id="msg"></div>
+<div class="row" style="margin-bottom:14px"><button id="readAll" class="secondary">Позначити всі прочитаними</button></div>
+<div id="list"></div>
+</div></main>
+<script src="app.js"></script>
+<script>
+const $ = i => document.getElementById(i);
+async function load() {
+  try {
+    const r = await App.api("/notifications");
+    $("list").innerHTML = r.items.length ? r.items.map(n => `<div class="card notif ${n.read ? "" : "unread"}">
+      <div><div>${App.esc(n.text)}</div>
+        <div class="meta"><span>${App.fmtDate(n.created_at, true)}</span>${n.post ? `<a href="post.html?id=${App.esc(n.post.post_id)}">${App.esc(n.post.title)}</a>` : ""}</div></div>
+      ${n.read ? "" : '<span class="badge">нове</span>'}</div>`).join("") : '<div class="empty">Сповіщень немає</div>';
+  } catch (e) { App.notify($("msg"), "error", e.message); }
+}
+$("readAll").onclick = async () => { await App.api("/notifications/read", { method: "POST", body: {} }); location.reload(); };
+(async () => {
+  const me = await App.init("notifications.html");
+  if (!me) { $("readAll").style.display = "none"; return App.notify($("msg"), "error", "Оберіть користувача (наприклад, автора ivan_dev), щоб побачити його сповіщення."); }
+  load();
+})();
+</script>
+</body>
+</html>

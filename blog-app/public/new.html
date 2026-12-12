@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Новий пост</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main><div class="container">
+<h1 id="title">Новий пост</h1>
+<div id="msg"></div>
+<form id="form" class="card" onsubmit="return false">
+  <label>Назва (3–200 символів)</label><input type="text" id="f_title" maxlength="200">
+  <div class="cols">
+    <div><label>Категорія</label><select id="f_category"></select></div>
+    <div><label>Статус</label><select id="f_status"><option value="published">опубліковано</option><option value="draft">чернетка</option><option value="archived">архів</option></select></div>
+  </div>
+  <label>Теги через кому</label><input type="text" id="f_tags" placeholder="mongodb, nosql, database">
+  <label>Короткий опис (необов'язково)</label><input type="text" id="f_excerpt" maxlength="300">
+  <label>Текст статті (мінімум 100 символів) — <span id="counter">0</span></label><textarea id="f_content"></textarea>
+  <h2>Геолокація (необов'язково)</h2>
+  <div class="cols"><div><label>Широта</label><input type="text" id="f_lat" placeholder="50.7472"></div>
+    <div><label>Довгота</label><input type="text" id="f_lon" placeholder="25.3424"></div></div>
+  <div class="row" style="margin-top:8px"><input type="text" id="f_city" placeholder="Місто" style="max-width:240px"><button type="button" class="secondary small" id="lutsk">Підставити Луцьк</button></div>
+  <div id="summaryBox" style="display:none"><label>Що змінено (для історії версій)</label><input type="text" id="f_summary" maxlength="200"></div>
+  <div class="row" style="margin-top:18px"><button id="save">Зберегти</button><a class="btn secondary" href="index.html">Скасувати</a></div>
+</form>
+</div></main>
+<script src="app.js"></script>
+<script>
+const $ = i => document.getElementById(i);
+const id = new URLSearchParams(location.search).get("id");
+$("f_content").oninput = () => $("counter").textContent = $("f_content").value.trim().length;
+$("lutsk").onclick = () => { $("f_lat").value = "50.7472"; $("f_lon").value = "25.3424"; $("f_city").value = "Луцьк"; };
+
+(async () => {
+  const me = await App.init("new.html");
+  if (!me || me.role === "reader") {
+    $("form").style.display = "none";
+    return App.notify($("msg"), "error", "Створювати пости можуть автори та адміністратори. Оберіть користувача у верхньому правому куті.");
+  }
+  const cats = await App.api("/categories");
+  $("f_category").innerHTML = cats.map(c => `<option value="${App.esc(c._id)}">${App.esc(c.name)}</option>`).join("");
+  if (id) {
+    $("title").textContent = "Редагування поста"; $("summaryBox").style.display = "block";
+    try {
+      const p = await App.api(`/posts/${id}?noview=1`);
+      $("f_title").value = p.title; $("f_category").value = p.category.category_id; $("f_status").value = p.status;
+      $("f_tags").value = (p.tags || []).join(", "); $("f_excerpt").value = p.excerpt || ""; $("f_content").value = p.content;
+      if (p.location) { $("f_lat").value = p.location.coordinates[1]; $("f_lon").value = p.location.coordinates[0]; $("f_city").value = p.location.city || ""; }
+      $("f_content").oninput();
+    } catch (e) { App.notify($("msg"), "error", e.message); }
+  }
+  $("save").onclick = async () => {
+    const lat = $("f_lat").value.trim(), lon = $("f_lon").value.trim();
+    const body = {
+      title: $("f_title").value, category_id: $("f_category").value, status: $("f_status").value,
+      tags: $("f_tags").value, excerpt: $("f_excerpt").value, content: $("f_content").value,
+      location: lat && lon ? { lat, lon, city: $("f_city").value } : (id ? null : undefined)
+    };
+    if (id) body.change_summary = $("f_summary").value;
+    try {
+      const r = await App.api(id ? `/posts/${id}` : "/posts", { method: id ? "PUT" : "POST", body });
+      location.href = `post.html?id=${id || r.id}`;
+    } catch (e) { App.notify($("msg"), "error", e.message); window.scrollTo(0, 0); }
+  };
+})();
+</script>
+</body>
+</html>

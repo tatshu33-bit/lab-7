@@ -1,0 +1,16 @@
+{
+  "name": "blog-app",
+  "version": "1.0.0",
+  "description": "ЛР7: блог-система на MongoDB (REST API на Express і вебінтерфейс)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node api-test.js",
+    "bench": "node benchmark.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "mongodb": "^6.12.0"
+  }
+}

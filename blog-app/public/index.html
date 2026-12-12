@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Блог на MongoDB</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main><div class="container">
+<h1>Стрічка постів</h1>
+<div class="card">
+  <div class="toolbar">
+    <input type="search" id="q" placeholder="Пошук за назвою та змістом...">
+    <input type="text" id="tagsInput" placeholder="Теги через кому: docker, kubernetes">
+    <select id="mode"><option value="all">усі теги</option><option value="any">будь-який тег</option></select>
+    <select id="category"><option value="">Усі категорії</option></select>
+    <select id="sort">
+      <option value="">За замовчуванням</option><option value="new">Найновіші</option>
+      <option value="popular">Найпопулярніші</option><option value="rating">За рейтингом</option>
+    </select>
+  </div>
+  <div class="row"><button id="searchBtn">Шукати</button><button class="secondary" id="resetBtn">Скинути</button>
+    <label style="margin:0 0 0 auto"><input type="checkbox" id="mine"> лише мої пости</label></div>
+  <h2 style="margin-top:16px">Популярні теги</h2>
+  <div class="tags" id="tagCloud"></div>
+</div>
+<div id="info" class="muted" style="margin-bottom:10px"></div>
+<div id="grid" class="grid"></div>
+<div id="pager" class="pager"></div>
+</div></main>
+<script src="app.js"></script>
+<script>
+const st = { page: 1, perPage: 9 };
+const $ = id => document.getElementById(id);
+function selectedTags() { return $("tagsInput").value.split(",").map(t => t.trim().toLowerCase().replace(/^#/, "")).filter(Boolean); }
+
+async function load() {
+  const p = new URLSearchParams({ page: st.page, perPage: st.perPage });
+  if ($("q").value.trim()) p.set("q", $("q").value.trim());
+  const tags = selectedTags();
+  if (tags.length) { p.set("tags", tags.join(",")); p.set("mode", $("mode").value); }
+  if ($("category").value) p.set("category", $("category").value);
+  if ($("sort").value) p.set("sort", $("sort").value);
+  if ($("mine").checked) p.set("mine", "1");
+  try {
+    const r = await App.api("/posts?" + p);
+    $("info").textContent = `Знайдено постів: ${r.total}` + (r.search === "stems" ? " (пошук за основами слів)" : "");
+    $("grid").innerHTML = r.items.length ? r.items.map(card).join("") : '<div class="empty" style="grid-column:1/-1">Нічого не знайдено</div>';
+    renderPager(r);
+  } catch (e) { $("info").innerHTML = `<div class="alert error">${App.esc(e.message)}</div>`; }
+}
+function card(p) {
+  const s = p.statistics;
+  return `<article class="post-card">
+    <a href="post.html?id=${App.esc(p._id)}"><img src="${App.esc(p.featured_image)}" alt="" loading="lazy" onerror="this.style.display='none'"></a>
+    <div class="body">
+      <h3><a href="post.html?id=${App.esc(p._id)}">${App.esc(p.title)}</a>${p.status !== "published" ? ` <span class="status pending">${App.esc(p.status)}</span>` : ""}</h3>
+      <div class="meta"><span>👤 ${App.esc(p.author.username)}</span><span>📁 ${App.esc(p.category.name)}</span><span>📅 ${App.fmtDate(p.published_at || p.created_at)}</span></div>
+      <p class="muted">${App.esc(p.excerpt || "")}</p>
+      <div class="tags">${(p.tags || []).map(t => `<button class="tag" data-tag="${App.esc(t)}">#${App.esc(t)}</button>`).join("")}</div>
+      <div class="meta" style="margin-top:auto"><span>👁️ ${s.views}</span><span>👍 ${s.likes}</span><span>👎 ${s.dislikes}</span><span>💬 ${s.comments_count}</span>${p.location ? `<span>📍 ${App.esc(p.location.city || "")}</span>` : ""}</div>
+    </div></article>`;
+}
+function renderPager(r) {
+  if (r.pages <= 1) { $("pager").innerHTML = ""; return; }
+  const btn = (n, label, cur) => `<button class="${cur ? "current" : "secondary"} small" data-page="${n}" ${cur ? "disabled" : ""}>${label}</button>`;
+  let h = btn(Math.max(1, r.page - 1), "←", false);
+  for (let n = 1; n <= r.pages; n++) if (n === 1 || n === r.pages || Math.abs(n - r.page) <= 2) h += btn(n, n, n === r.page); else if (Math.abs(n - r.page) === 3) h += "<span>…</span>";
+  h += btn(Math.min(r.pages, r.page + 1), "→", false);
+  $("pager").innerHTML = h + `<span class="muted">Сторінка ${r.page} з ${r.pages}</span>`;
+}
+function search() { st.page = 1; load(); }
+function toggleTag(t) {
+  const tags = selectedTags(), i = tags.indexOf(t);
+  if (i >= 0) tags.splice(i, 1); else tags.push(t);
+  $("tagsInput").value = tags.join(", ");
+  renderCloud(); search();
+}
+let cloud = [];
+function renderCloud() {
+  const sel = selectedTags();
+  $("tagCloud").innerHTML = cloud.map(t => `<button class="tag ${sel.includes(t.tag) ? "active" : ""}" data-tag="${App.esc(t.tag)}">#${App.esc(t.tag)} (${t.posts})</button>`).join("");
+}
+document.addEventListener("click", e => {
+  if (e.target.dataset.tag) toggleTag(e.target.dataset.tag);
+  if (e.target.dataset.page) { st.page = Number(e.target.dataset.page); load(); window.scrollTo(0, 0); }
+});
+$("searchBtn").onclick = search;
+$("q").onkeydown = $("tagsInput").onkeydown = e => { if (e.key === "Enter") search(); };
+["category", "sort", "mode", "mine"].forEach(id => $(id).onchange = search);
+$("resetBtn").onclick = () => { $("q").value = ""; $("tagsInput").value = ""; $("category").value = ""; $("sort").value = ""; $("mine").checked = false; renderCloud(); search(); };
+
+(async () => {
+  await App.init("index.html");
+  const [cats, tags] = await Promise.all([App.api("/categories"), App.api("/tags")]);
+  $("category").insertAdjacentHTML("beforeend", cats.map(c => `<option value="${App.esc(c._id)}">${App.esc(c.name)} (${c.statistics.posts_count})</option>`).join(""));
+  cloud = tags.slice(0, 20); renderCloud();
+  load();
+})();
+</script>
+</body>
+</html>

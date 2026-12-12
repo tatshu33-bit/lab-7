@@ -1,0 +1,16 @@
+# PostgreSQL для порівняння з MongoDB. Запуск: docker compose up -d
+# Підключення: postgres://blog:blog@localhost:5433/blog
+services:
+  postgres:
+    image: postgres:17
+    container_name: blog_pg
+    environment:
+      POSTGRES_USER: blog
+      POSTGRES_PASSWORD: blog
+      POSTGRES_DB: blog
+    ports:
+      - "5433:5432"
+    volumes:
+      - blog_pgdata:/var/lib/postgresql/data
+volumes:
+  blog_pgdata:

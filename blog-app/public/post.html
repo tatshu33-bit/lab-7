@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Пост</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main><div class="container">
+<div id="msg"></div>
+<div id="view"></div>
+</div></main>
+<script src="app.js"></script>
+<script>
+const id = new URLSearchParams(location.search).get("id");
+const $ = i => document.getElementById(i);
+const STATUS = { pending: "очікує перевірки", approved: "схвалено", rejected: "відхилено" };
+let post = null, me = null;
+
+function renderComment(c) {
+  const cid = App.esc(c.comment_id);
+  return `<div class="comment">
+    <div class="head"><b>${App.esc(c.author.username)}</b><span>${App.fmtDate(c.created_at, true)}</span>
+      ${c.status !== "approved" ? `<span class="status ${c.status}">${STATUS[c.status]}</span>` : ""}</div>
+    <p>${App.esc(c.text)}</p>
+    ${me && c.status === "approved" ? `<button class="secondary small" data-reply="${cid}">Відповісти</button>` : ""}
+    <div class="replyform" id="rf-${cid}">
+      <textarea style="min-height:70px" id="rt-${cid}" placeholder="Ваша відповідь..."></textarea>
+      <button class="small" data-send="${cid}">Надіслати</button></div>
+    <div class="replies">${c.replies.map(renderComment).join("")}</div></div>`;   // рекурсія
+}
+
+function render() {
+  const p = post, s = p.statistics, mine = me && (me.role === "admin" || me._id === p.author.user_id);
+  $("view").innerHTML = `<article class="card">
+    <img class="post-hero" src="${App.esc(p.featured_image)}" alt="" onerror="this.style.display='none'">
+    <h1>${App.esc(p.title)} ${p.status !== "published" ? `<span class="status pending">${App.esc(p.status)}</span>` : ""}</h1>
+    <div class="meta"><span>👤 ${App.esc(p.author.username)}</span><span>📁 ${App.esc(p.category.name)}</span>
+      <span>📅 ${App.fmtDate(p.published_at || p.created_at)}</span><span>👁️ ${s.views}</span><span>🧾 версія ${p.version || 1}</span>
+      ${p.location ? `<span>📍 ${App.esc(p.location.city || "")} (${p.location.coordinates[1].toFixed(3)}, ${p.location.coordinates[0].toFixed(3)})</span>` : ""}</div>
+    <div class="tags" style="margin-top:10px">${(p.tags || []).map(t => `<a class="tag" href="index.html">#${App.esc(t)}</a>`).join("")}</div>
+    <div class="content">${App.esc(p.content)}</div>
+    <div class="votes">
+      <button id="up" class="${p.my_vote === 1 ? "active" : ""}">👍 ${s.likes}</button>
+      <button id="down" class="${p.my_vote === -1 ? "active down" : ""}">👎 ${s.dislikes}</button>
+      ${me ? "" : '<span class="muted">Увійдіть, щоб голосувати</span>'}
+      ${mine ? `<span style="margin-left:auto"></span><a class="btn secondary" href="new.html?id=${App.esc(p._id)}">✏️ Редагувати</a>
+        <button class="secondary" id="histBtn">🕘 Історія версій</button><button class="danger" id="delBtn">Видалити</button>` : ""}
+    </div>
+    <div id="history"></div>
+  </article>
+  <section class="card"><h2 style="margin-top:0">Коментарі (${p.comments_total})</h2>
+    ${p.comments.length ? p.comments.map(renderComment).join("") : '<p class="muted">Коментарів ще немає</p>'}
+    ${me ? `<h2>Новий коментар</h2><textarea id="newComment" style="min-height:90px" placeholder="Ваш коментар..."></textarea>
+      <div class="row" style="margin-top:8px"><button id="sendComment">Надіслати</button>
+      <span class="muted">${me.role === "admin" ? "Коментарі адміністратора публікуються одразу." : "Коментар з'явиться для всіх після модерації."}</span></div>`
+      : '<p class="muted">Щоб коментувати, оберіть користувача у верхньому правому куті.</p>'}
+  </section>`;
+}
+
+async function load(noview) {
+  post = await App.api(`/posts/${id}${noview ? "?noview=1" : ""}`);
+  document.title = post.title;
+  render();
+}
+async function act(fn, okText) {
+  try { await fn(); if (okText) App.notify($("msg"), "success", okText); } catch (e) { App.notify($("msg"), "error", e.message); }
+}
+async function showHistory() {
+  const h = await App.api(`/posts/${id}/history`);
+  $("history").innerHTML = `<h2>Історія версій (поточна: ${h.current_version})</h2>` + (h.versions.length ? h.versions.map(v => `
+    <div class="version"><div><b>Версія ${v.version}</b> — ${App.fmtDate(v.saved_at, true)}, ${App.esc(v.saved_by.username)}<br>
+      <span class="muted">змінено: ${App.esc((v.changed_fields || []).join(", "))}${v.change_summary ? " · " + App.esc(v.change_summary) : ""}</span><br>
+      <span class="muted">«${App.esc(v.snapshot.title)}»</span></div>
+      <button class="secondary small" data-rollback="${v.version}">Відкотити</button></div>`).join("") : '<p class="muted">Змін ще не було.</p>');
+}
+
+document.addEventListener("click", async e => {
+  const t = e.target;
+  if (t.id === "up" || t.id === "down") {
+    if (!me) return App.notify($("msg"), "info", "Щоб голосувати, оберіть користувача.");
+    act(async () => { await App.api(`/posts/${id}/vote`, { method: "POST", body: { value: t.id === "up" ? 1 : -1 } }); await load(true); });
+  } else if (t.id === "sendComment") {
+    const text = $("newComment").value.trim();
+    if (!text) return;
+    act(async () => { const r = await App.api(`/posts/${id}/comments`, { method: "POST", body: { text } }); await load(true);
+      App.notify($("msg"), "success", r.status === "pending" ? "Коментар надіслано на модерацію." : "Коментар опубліковано."); });
+  } else if (t.dataset.reply) {
+    $("rf-" + t.dataset.reply).classList.toggle("open");
+  } else if (t.dataset.send) {
+    const text = $("rt-" + t.dataset.send).value.trim();
+    if (!text) return;
+    act(async () => { const r = await App.api(`/posts/${id}/comments`, { method: "POST", body: { text, parent_id: t.dataset.send } }); await load(true);
+      App.notify($("msg"), "success", r.status === "pending" ? "Відповідь надіслано на модерацію." : "Відповідь опубліковано."); });
+  } else if (t.id === "histBtn") {
+    act(showHistory);
+  } else if (t.dataset.rollback) {
+    if (confirm(`Відкотити пост до версії ${t.dataset.rollback}? Буде створено нову версію.`))
+      act(async () => { await App.api(`/posts/${id}/rollback`, { method: "POST", body: { version: Number(t.dataset.rollback) } }); await load(true); await showHistory(); }, "Відкат виконано (створено нову версію).");
+  } else if (t.id === "delBtn") {
+    if (confirm("Видалити пост разом із коментарями та історією?"))
+      act(async () => { await App.api(`/posts/${id}`, { method: "DELETE" }); location.href = "index.html"; });
+  }
+});
+
+(async () => {
+  me = await App.init("");
+  if (!id) return App.notify($("msg"), "error", "Не вказано id поста");
+  try { await load(false); } catch (e) { App.notify($("msg"), "error", e.message); }
+})();
+</script>
+</body>
+</html>

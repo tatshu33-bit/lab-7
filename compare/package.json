@@ -1,0 +1,12 @@
+{
+  "name": "compare",
+  "version": "1.0.0",
+  "description": "ЛР7: порівняння MongoDB та PostgreSQL на однакових даних",
+  "main": "benchmark.js",
+  "scripts": { "start": "node benchmark.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "mongodb": "^6.12.0",
+    "pg": "^8.13.1"
+  }
+}
